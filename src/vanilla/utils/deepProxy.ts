@@ -22,8 +22,11 @@ const cloneContainer = <T extends object>(src: T): T => {
 /**
  * Deeply proxies an input while normalizing Maps/Sets into proxyMap/proxySet.
  * - Values in refSet or primitives are returned as-is.
- * - Map/proxyMap and Set/proxySet are re-instantiated by passing their existing iterables directly.
+ * - Map/proxyMap and Set/proxySet are wrapped first, then filled with the
+ *   deep-visited keys/values so circular references point back to the proxy.
  * - Arrays/objects are rebuilt recursively and wrapped with proxy().
+ * - Every visited node is registered before descending, so shared nodes are
+ *   never duplicated and circular references resolve to the same proxy.
  */
 export function unstable_deepProxy<T>(
   obj: T,
@@ -34,31 +37,44 @@ export function unstable_deepProxy<T>(
   const visit = (value: unknown) => {
     if (!isObject(value) || getRefSet().has(value)) return value
 
+    // Reuse the proxy created for a previously visited node so shared nodes
+    // stay shared and circular references point back to the same proxy.
+    const hit = memo.get(value)
+    if (hit) return hit
+
     // Normalize Sets: deep-visit each element before wrapping
     if (value instanceof Set || isProxySet(value as object)) {
       const input = value as Iterable<unknown>
+      const target = proxySet()
+      memo.set(value, target)
       const items: unknown[] = []
       for (const el of input) {
         items.push(visit(el))
       }
-      return proxySet(items)
+      for (const el of items) {
+        target.add(el)
+      }
+      return target
     }
 
     // Normalize Maps: deep-visit keys and values before wrapping
     if (value instanceof Map || isProxyMap(value as object)) {
       const input = value as Iterable<[unknown, unknown]>
+      const target = proxyMap()
+      memo.set(value, target)
       const entries: [unknown, unknown][] = []
       for (const [k, v] of input) {
         entries.push([visit(k), visit(v)])
       }
-      return proxyMap(entries)
+      for (const [k, v] of entries) {
+        target.set(k, v)
+      }
+      return target
     }
 
-    const hit = memo.get(value)
-
-    if (hit) return hit
-
     const target = cloneContainer(value)
+    // Register before descending; back-references resolve to this target and
+    // valtio's proxyCache normalizes them to the same proxy during proxy().
     memo.set(value, target)
 
     for (const key of Reflect.ownKeys(value)) {
@@ -72,7 +88,8 @@ export function unstable_deepProxy<T>(
       }
     }
 
-    return proxy(target)
+    const proxied = proxy(target)
+    return proxied
   }
 
   return visit(obj) as T

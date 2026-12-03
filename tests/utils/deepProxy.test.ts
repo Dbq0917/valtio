@@ -147,6 +147,35 @@ describe('deepProxy – additional edge cases', () => {
     expect(cloned.b.a).toBe(cloned)
   })
 
+  it('points container back-references back to the proxy itself', () => {
+    const a: any = { name: 'a' }
+    a.map = new Map<string, any>([['self', a]])
+    a.set = new Set<any>([a])
+
+    const cloned = deepProxy(a)
+
+    expect(isProxyMap(cloned.map)).toBe(true)
+    expect(isProxySet(cloned.set)).toBe(true)
+    expect(cloned.map.get('self')).toBe(cloned)
+    expect(cloned.set.has(cloned)).toBe(true)
+  })
+
+  it('does not duplicate a shared Map or Set node', () => {
+    const sharedMap = proxyMap<string, number>([['a', 1]])
+    const sharedSet = proxySet<string>(['x'])
+    const obj = {
+      left: { map: sharedMap, set: sharedSet },
+      right: { map: sharedMap, set: sharedSet },
+    }
+
+    const cloned = deepProxy(obj)
+
+    expect(cloned.left.map).toBe(cloned.right.map)
+    expect(cloned.left.set).toBe(cloned.right.set)
+    expect(isProxyMap(cloned.left.map)).toBe(true)
+    expect(isProxySet(cloned.left.set)).toBe(true)
+  })
+
   it('preserves shared references (aliasing)', () => {
     const shared = { id: 123 }
     const obj = {
