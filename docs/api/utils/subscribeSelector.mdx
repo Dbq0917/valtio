@@ -1,0 +1,56 @@
+---
+title: 'subscribeSelector'
+section: 'API'
+subSection: 'Utils'
+description: 'Subscribe to a selected slice with content equality and batched notifications'
+---
+
+# `subscribeSelector`
+
+For dashboards with many independent cards, subscribing every card to the
+whole proxy makes every card recompute whenever any item changes.
+`subscribeSelector` lets each card subscribe to only the slice it renders,
+with four guarantees:
+
+- Only the selected content is compared, so a change to another card never
+  notifies this subscription.
+- All writes performed inside one synchronous operation are coalesced into a
+  single notification.
+- Selected values are compared structurally by default, so a brand-new object
+  with identical content (for example a refetched payload) does not notify.
+- The returned `unsubscribe` stops the subscription immediately; all
+  bookkeeping is per-subscription, so a freshly created store never inherits
+  another store's results.
+
+```js
+import { proxy } from 'valtio'
+import { subscribeSelector } from 'valtio/utils'
+
+const dashboard = proxy({
+  cards: [
+    { id: 1, title: 'CPU', value: 12 },
+    { id: 2, title: 'Memory', value: 48 },
+  ],
+})
+
+// One subscription per card, selecting only that card's slice.
+const unsubscribe = subscribeSelector(
+  dashboard,
+  (snap) => snap.cards[cardId],
+  (card, previousCard) => renderCard(card),
+)
+
+// Call this when the card unmounts or the page is left.
+unsubscribe()
+```
+
+The selector runs against a snapshot of the proxy (see
+[`useSnapshot`](../basic/useSnapshot)),
+which preserves reference sharing for untouched subtrees. Pass `isEqual` to
+customize the comparison (for example `Object.is` for reference equality), or
+`{ sync: true }` to receive a notification for every mutation instead of the
+default microtask batching.
+
+For React components, `useSnapshot` already provides path-tracked re-render
+optimization; `subscribeSelector` is the vanilla/data-line counterpart for
+card controllers, external stores and non-React rendering.

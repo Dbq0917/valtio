@@ -46,6 +46,7 @@ describe('entry points', () => {
       'proxyMap',
       'proxySet',
       'subscribeKey',
+      'subscribeSelector',
       'unstable_deepProxy',
       'watch',
     ])
