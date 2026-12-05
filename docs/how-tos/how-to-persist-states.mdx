@@ -4,6 +4,33 @@ title: 'How to persist states'
 
 # How to persist states
 
+## persist with the persist utility
+
+The `persist` utility keeps a proxy state in sync with a storage
+(`localStorage` by default). It restores the stored state when the page
+is opened again, syncs other tabs through `storage` events, and only
+patches the changed paths on write so a late save from another tab does
+not overwrite values recorded first. Stored values whose `version` does
+not match are migrated with `migrate` or discarded, storage failures
+(e.g. quota exceeded) never break the page, and persisting stops when
+the stored entry is removed externally (e.g. the session expired).
+
+```js
+import { proxy } from 'valtio'
+import { persist } from 'valtio/utils'
+
+const state = proxy({ count: 0, text: 'hello' })
+
+const dispose = persist(state, {
+  name: 'my-state',
+  version: 1,
+  migrate: (persistedState, version) => persistedState, // optional
+  partialize: (state) => ({ count: state.count }), // optional
+})
+
+// call dispose() to stop persisting
+```
+
 ## persist with localStorage
 
 If your state is JSON serializable, it should be pretty straightforward.

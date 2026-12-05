@@ -43,6 +43,7 @@ describe('entry points', () => {
       'devtools',
       'isProxyMap',
       'isProxySet',
+      'persist',
       'proxyMap',
       'proxySet',
       'subscribeKey',
