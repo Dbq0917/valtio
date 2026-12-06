@@ -268,6 +268,7 @@ export function getDocsNav(): NavigationTree {
         pages['proxySet'],
         pages['proxyMap'],
         pages['unstable_deepProxy'],
+        pages['processIndex'],
       ],
       Hacks: [pages['getVersion'], pages['internals']],
     },

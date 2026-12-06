@@ -1,0 +1,121 @@
+---
+title: 'processIndex / createProcessBoard'
+section: 'API'
+subSection: 'Utils'
+description: 'Incremental ordered process index with legacy flat-data migration, versioned multi-tab sync and quota-safe persistence'
+---
+
+# `ProcessIndex` and `createProcessBoard`
+
+A scheduling board keeps a line of hundreds of processes. Rebuilding and
+sorting the whole snapshot on every added process or dragged bar makes the
+page slower as the line grows, and a snapshot that lives only inside one page
+state loses edits when the user navigates to another page.
+
+`ProcessIndex` is a framework-agnostic ordered index. It maintains one
+order-maintained array of process records plus an id lookup; adding, moving or
+updating one process is a single incremental splice or field update, never a
+full sort of the whole line. The module imports neither valtio nor the DOM,
+so the exact same index backs a browser board and a Node service.
+
+`createProcessBoard` binds that index to a valtio proxy array, persists the
+snapshot as a versioned envelope, rehydrates it on load, syncs other windows
+through `storage` events with stale-revision protection, and keeps working when
+storage writes fail (for example `QuotaExceededError`).
+
+## The shared index
+
+```js
+import { ProcessIndex, parseLegacyProcesses } from 'valtio/utils'
+
+// Plain array: the index is usable from a Node backend without React.
+const index = new ProcessIndex([
+  { id: 'cutting', order: 0, title: '切割', start: 1 },
+  { id: 'welding', order: 1, title: '焊接', start: 3 },
+])
+
+index.add({ id: 'painting', order: 1, title: '喷涂' }) // one splice insertion
+index.update('cutting', { start: 3 }) // date drag: order array untouched
+index.moveToIndex('welding', 2) // explicit row reorder
+index.list() // records ordered by `order`
+index.snapshot() // plain, serializable { revision, processes }
+```
+
+Every mutation bumps `index.revision` and emits a change event through
+`index.subscribe(listener)`. `load(records, { revision })` is the only bulk
+rebuild path, used for initial load, legacy migration and synced snapshots.
+
+## Legacy flat data
+
+The old engine wrote process data as one flattened blob.
+`parseLegacyProcesses` recognizes the common flat writings and normalizes
+them into records:
+
+- prefix-flattened keys such as `p0_id`, `p0_name`, `process_3_startDay`;
+- columnar objects such as `{ ids: [...], titles: [...], starts: [...] }`;
+- keyed maps and array-of-arrays rows;
+- delimiter-encoded tables (`,`, `|`, `;`, tabs, Chinese separators) with or
+  without a header;
+- wrapped envelopes such as `{ processes: ... }`.
+
+Rows missing `order` receive their source position as the default sequence,
+duplicate ids are made unique, and malformed entries are skipped instead of
+aborting the import, so a truncated legacy file still recovers every row it
+contains.
+
+```js
+const rows = parseLegacyProcesses(JSON.parse(localStorage.getItem('old-board')))
+index.load(rows)
+```
+
+## The reactive board
+
+```jsx
+import { useSnapshot } from 'valtio'
+import { createProcessBoard } from 'valtio/utils'
+
+// Create the board once at module scope (or use getProcessBoard()) so every
+// page of the app reads the same snapshot.
+const board = createProcessBoard({
+  name: 'production-schedule',
+  // storage: createMemoryProcessStorage(), // for Node / tests
+  onStorageError: (error) => console.warn('persistence degraded', error),
+})
+
+board.addProcess({ id: 'p7', order: 6, title: '第七道', start: 9 })
+board.updateProcess('p7', { start: 11 }) // move two days later
+
+function Board() {
+  const { processes } = useSnapshot(board.state)
+  return processes.map((process) => <Row key={process.id} process={process} />)
+}
+```
+
+Navigation between pages does not recreate the store: the module-level board
+(or `getProcessBoard()`) is the cross-page snapshot, and a full refresh
+rehydrates the latest envelope from storage.
+
+## Multiple windows and stale writes
+
+Each persisted envelope carries a monotonic `revision`, a unique `writerId`
+and per-record `updatedAt` timestamps. A `storage` event from another window
+is applied only when its revision is newer than the document this board has
+synced; a delayed event carrying an old snapshot is rejected, and the handler
+re-reads the committed value before applying. Before a flush, the board
+re-reads storage; if another client committed a newer document in the
+meantime, records are merged with last-write-wins timestamps and tombstoned
+removals instead of overwriting the newer position.
+
+Storage errors are caught on every write: `board.state.storageReady` becomes
+`false` and `board.state.storageError` carries the message, while all
+mutations continue to update the in-memory index and the UI stays rendered.
+
+## Scale
+
+A single add costs one ordered splice plus one map insertion; date updates
+touch one record and leave the order array reference unchanged. The included
+tests build 800 processes and run hundreds of incremental updates while
+asserting the order stays sorted and no whole-array sort runs per mutation.
+For very large boards, render rows with windowing on top of
+`board.list()` / `useSnapshot(board.state).processes`; the state layer no
+longer rebuilds the whole snapshot per edit.

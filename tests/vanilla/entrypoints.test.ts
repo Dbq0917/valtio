@@ -39,10 +39,21 @@ describe('entry points', () => {
 
   it('should expose the utils from valtio/vanilla/utils', () => {
     expect(exportsOf(vanillaUtils)).toEqual([
+      'PROCESS_BOARD_FORMAT_VERSION',
+      'PROCESS_BOARD_KIND',
+      'ProcessIndex',
+      'compareProcessOrder',
+      'createMemoryProcessStorage',
+      'createProcessBoard',
+      'createProcessIndex',
       'deepClone',
       'devtools',
+      'disposeSharedProcessBoard',
+      'getProcessBoard',
       'isProxyMap',
       'isProxySet',
+      'normalizeProcessRecord',
+      'parseLegacyProcesses',
       'proxyMap',
       'proxySet',
       'subscribeKey',
